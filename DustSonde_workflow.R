@@ -297,41 +297,43 @@ library(viridis)
 library(gganimate)
 library(patchwork)
 library(plotly)
+library(pracma)
 library(signal) # For Savitzky-Golay filtering
-
+library(purrr)
 
 #df <- read_csv("Downloads/DATA_14753.csv") #Not a very good outing 
 
-df <- read_csv("Downloads/04_05_26_grassy.csv") 
+df <- read_csv("/Users/jurado/Downloads/04_05_26_grassy.csv") 
 
 #df <- read_csv("Downloads/DATA_23410.csv") #Not a very good outing
 
-df <- read_csv("Downloads/04_11_26_shrubby.csv") #April Shrubby 11th sensor froze halfway through, otherwise ok
+df <- read_csv("/Users/jurado/Downloads/04_11_26_shrubby.csv") #April Shrubby 11th sensor froze halfway through, otherwise ok
 
-df <- read_csv("Downloads/04_12_26_grassy.csv")
+df <- read_csv("/Users/jurado/Downloads/04_12_26_grassy.csv")
 
-df <- read_csv("Downloads/04_12_26_shrubby.csv")
+df <- read_csv("/Users/jurado/Downloads/04_12_26_shrubby.csv")
 
-df <- read_csv("Downloads/04_13_26_shrubby.csv")
+df <- read_csv("/Users/jurado/Downloads/04_13_26_shrubby.csv")
 
-df <- read_csv("Downloads/04_14_26_grassy.csv") #Landed early, only 20min in flight
+df <- read_csv("/Users/jurado/Downloads/04_14_26_grassy.csv") #Landed early, only 20min in flight
 
-df <- read_csv("Downloads/04_16_26_grassy.csv") # only around 30min in flight
+df <- read_csv("/Users/jurado/Downloads/04_16_26_grassy.csv") # only around 30min in flight
 
-df <- read_csv("Downloads/04_19_26_playa_test.csv") # only around 45min in flight
+df <- read_csv("/Users/jurado/Downloads/04_19_26_playa_test.csv") # only around 45min in flight
 
-df <- read_csv("Downloads/04_22_26_grassy_merged.csv") # using kestrel for wind
+df <- read_csv("/Users/jurado/Downloads/04_22_26_grassy_merged.csv") # using kestrel for wind
 
-df <- read_csv("Downloads/04_23_26_shrubby_merged.csv") # using kestrel for wind
+df <- read_csv("/Users/jurado/Downloads/04_23_26_shrubby_merged.csv") # using kestrel for wind
 
-df <- read_csv("Downloads/04_24_26_grassy_merged.csv") # using kestrel for wind
+df <- read_csv("/Users/jurado/Downloads/04_24_26_grassy_merged.csv") # using kestrel for wind
 
-df <- read_csv("Downloads/04_25_26_shrubby_merged.csv") # using kestrel for wind
+df <- read_csv("/Users/jurado/Downloads/04_25_26_shrubby_merged.csv") # using kestrel for wind
 
-df <- read_csv("Downloads/04_26_26_grassy_merged.csv") # Not really usable but interesting
+df <- read_csv("/Users/jurado/Downloads/04_26_26_grassy_merged.csv") # Not really usable but interesting
 
 
 filter <- dplyr::filter
+select <- dplyr::select
 ####IMPROVEMENTS####
 
 
@@ -417,7 +419,7 @@ df_final <- filter_height(df_final, min_h = 1, max_h = 70)
 
 
 # Using the pracma package
-library(pracma)
+
 
 # x = your PM10_smooth data
 # k = 10 (looks at 10 points on either side)
@@ -1045,8 +1047,8 @@ results_final <- results_final %>%
 #results_final$LON_start <- -106.73867500
 
 #for shrubby 4-12
-results_final$LAT_start<- 32.59476389
-results_final$LON_start<- -106.74542500
+#results_final$LAT_start<- 32.59476389
+#results_final$LON_start<- -106.74542500
 
 
 #for grassy 4-12
@@ -1055,8 +1057,8 @@ results_final$LON_start<- -106.74542500
 
 
 #For Playa
-#results_final$LAT_start<- 32.264739
-#results_final$LON_start<- -108.913636
+results_final$LAT_start<- 32.264739
+results_final$LON_start<- -108.913636
 
 #for grassy 4-22
 #results_final$LAT_start<- 
@@ -1100,6 +1102,8 @@ FFP <- calc_footprint_FFP_climatology(zm=results_final$zm, z0=results_final$z0, 
                                       ustar=results_final$ustar, wind_dir=results_final$KITE_BEARING,
                                       domain=c(-1000,1000,-1000,1000), nx=1100,
                                       r=seq(10,90,10), smooth_data=1)
+
+
 
 
 
@@ -1158,25 +1162,40 @@ footprint_latlon <- projectRaster(footprint_raster, crs="+proj=longlat +datum=WG
 # 6. BUILD THE MAP
 pal <- colorNumeric(palette = "YlOrRd", domain = values(footprint_latlon), na.color = "transparent")
 
+# Option 1 — scale to a readable exponent and label accordingly
+# Find the order of magnitude to scale by
+scale_factor <- 10^abs(floor(log10(max(values(footprint_latlon), na.rm = TRUE))))
+
 map <- leaflet() %>%
   addProviderTiles(providers$Esri.WorldImagery) %>%
-  # Add Shading
   addRasterImage(footprint_latlon, colors = pal, opacity = 0.6, group = "Shading") %>%
-  # Add Reference 125m Circle
-  addCircles(lng = ref_lon, lat = ref_lat, radius = 125, color = "white", dashArray = "5, 10", weight = 2)
+  addCircles(lng = ref_lon, lat = ref_lat, radius = 125, color = "white", dashArray = "5, 10", weight = 2) %>%
+  addLegend(
+    position  = "bottomright",
+    pal       = pal,
+    values    = values(footprint_latlon),
+    title     = paste0("Flux Footprint<br>Contribution<br>(×10⁻",
+                       abs(floor(log10(max(values(footprint_latlon), na.rm = TRUE)))),
+                       ")"),
+    opacity   = 0.8,
+    na.label  = "",
+    labFormat = labelFormat(
+      transform = function(x) x * scale_factor,  # scale to readable numbers
+      digits    = 2
+    )
+  )
 
-# 7. ADD CONTOURS (Using identical logic to the raster shift)
+# 7. ADD CONTOURS
 for (i in seq_along(FFP$xr)) {
-  if(length(FFP$xr[[i]]) == 0) next
+  if (length(FFP$xr[[i]]) == 0) next
   
-  # Conversion: meters to degrees (Same math used in step 4/5 implicitly)
   lon_pts <- ref_lon + (FFP$xr[[i]] / (111319.9 * cos(ref_lat * pi / 180)))
   lat_pts <- ref_lat + (FFP$yr[[i]] / 111132.95)
   
   map <- addPolylines(map, lng = lon_pts, lat = lat_pts, color = "red", weight = 2, group = "Contours")
 }
 
-map %>% addLayersControl(overlayGroups = c("Shading", "Contours"), options = layersControlOptions(collapsed = FALSE))
+map
 
 ######################IMPROVEMENTS############################
 
@@ -1342,7 +1361,7 @@ animate(p, nframes = max(df_frames$FRAME), fps = 15,
 # FIX signal PACKAGE MASKING dplyr
 # ================================================================
 
-select <- dplyr::select
+
 
 # ================================================================
 # TOGGLEABLE THRESHOLDS
@@ -1637,8 +1656,12 @@ df_gam_temp_curves <- df_anomaly_temp %>%
 # ================================================================
 # GLOBAL RANGES for consistent axes
 # ================================================================
-pm_range   <- c(min(df_anomaly$PM10_smooth,       na.rm = TRUE),
-                max(df_anomaly$PM10_smooth,        na.rm = TRUE) * 1.05)
+pm_range   <- c(min(df_anomaly$PM10_smooth,    na.rm = TRUE),
+                max(df_anomaly$PM10_smooth,    na.rm = TRUE) * 1.05)
+
+# ADDED: Global range for Wind Speed
+wind_range <- c(min(df_anomaly_wind$WIND_smooth, na.rm = TRUE),
+                max(df_anomaly_wind$WIND_smooth, na.rm = TRUE) * 1.05)
 
 temp_range <- c(min(df_anomaly_temp$BARO_TEMP,    na.rm = TRUE) - 0.1,
                 max(df_anomaly_temp$BARO_TEMP,    na.rm = TRUE) + 0.1)
@@ -1663,60 +1686,68 @@ plot_combined_profiles <- function(prof_num) {
     dplyr::filter(PROFILE_NUM == prof_num) %>%
     arrange(ALT_AGL) %>%
     group_by(ALT_AGL = round(ALT_AGL, 1)) %>%
-    summarise(WIND_ANOM = mean(WIND_ANOM, na.rm = TRUE), .groups = "drop")
-  
-  df_temp_raw <- df_anomaly_temp %>%
-    dplyr::filter(PROFILE_NUM == prof_num) %>%
-    arrange(ALT_AGL) %>%
-    group_by(ALT_AGL = round(ALT_AGL, 1)) %>%
     summarise(
-      BARO_TEMP = mean(BARO_TEMP, na.rm = TRUE),
-      TEMP_ANOM = mean(TEMP_ANOM, na.rm = TRUE),
+      WIND_smooth = mean(WIND_smooth, na.rm = TRUE),
+      WIND_ANOM   = mean(WIND_ANOM,   na.rm = TRUE),
       .groups = "drop"
     )
   
   # ---- GAM curves ----
   gam_pm   <- df_gam_pm_curves   %>% dplyr::filter(PROFILE_NUM == prof_num)
-  gam_wind <- df_gam_wind_curves %>% dplyr::filter(PROFILE_NUM == prof_num)
-  gam_temp <- df_gam_temp_curves %>% dplyr::filter(PROFILE_NUM == prof_num)
+  
+  gam_wind <- df_anomaly_wind %>%
+    dplyr::filter(PROFILE_NUM == prof_num) %>%
+    group_by(ALT_AGL = round(ALT_AGL, 1)) %>%
+    summarise(VALUE = mean(WIND_smooth, na.rm = TRUE), .groups = "drop") %>%
+    arrange(ALT_AGL) %>%
+    { if (nrow(.) >= 5) {
+      gf <- tryCatch(
+        gam(VALUE ~ s(ALT_AGL, k = min(8, nrow(.) - 1), bs = "cr"),
+            data = ., method = "REML", sp = 1.0),
+        error = function(e) NULL
+      )
+      if (!is.null(gf)) {
+        hg <- data.frame(ALT_AGL = seq(min(.$ALT_AGL), max(.$ALT_AGL), length.out = 300))
+        hg$GAM_VALUE   <- predict(gf, newdata = hg)
+        hg$PROFILE_NUM <- prof_num
+        hg
+      } else { data.frame() }
+    } else { data.frame() }
+    }
   
   # ---- Detected features ----
-  pl_pm   <- df_plumes   %>% dplyr::filter(PROFILE_NUM == prof_num)
-  pl_wind <- df_jets     %>% dplyr::filter(PROFILE_NUM == prof_num)
-  pl_temp <- df_thermals %>% dplyr::filter(PROFILE_NUM == prof_num)
+  pl_pm   <- df_plumes %>% dplyr::filter(PROFILE_NUM == prof_num)
+  pl_wind <- df_jets   %>% dplyr::filter(PROFILE_NUM == prof_num)
+  
+  if (nrow(pl_wind) > 0 && nrow(df_wind_raw) > 0) {
+    pl_wind <- pl_wind %>%
+      rowwise() %>%
+      mutate(
+        WIND_AT_JET = df_wind_raw$WIND_smooth[
+          which.min(abs(df_wind_raw$ALT_AGL - JET_CENTER_Z))
+        ]
+      ) %>%
+      ungroup()
+  }
   
   direction <- unique(df_anomaly$DIRECTION[df_anomaly$PROFILE_NUM == prof_num])
   
   # ---- PM10 Panel ----
   p_pm <- ggplot() +
-    geom_path(data  = df_pm_raw,
-              aes(x = PM10_smooth, y = ALT_AGL),
-              color = "grey70", linewidth = 0.4) +
-    geom_point(data = df_pm_raw,
-               aes(x = PM10_smooth, y = ALT_AGL),
-               color = "grey70", size = 0.8) +
-    geom_path(data  = gam_pm,
-              aes(x = GAM_VALUE, y = ALT_AGL),
-              color = "#E07B3F", linewidth = 1.2) +
+    geom_path(data  = df_pm_raw, aes(x = PM10_smooth, y = ALT_AGL), color = "grey70", linewidth = 0.4) +
+    geom_point(data = df_pm_raw, aes(x = PM10_smooth, y = ALT_AGL), color = "grey70", size = 0.8) +
+    geom_path(data  = gam_pm, aes(x = GAM_VALUE, y = ALT_AGL), color = "#E07B3F", linewidth = 1.2) +
     {if (nrow(pl_pm) > 0) list(
-      geom_rect(data = pl_pm,
-                aes(xmin = -Inf, xmax = Inf,
-                    ymin = PLUME_BOTTOM_Z, ymax = PLUME_TOP_Z),
+      geom_rect(data = pl_pm, aes(xmin = -Inf, xmax = Inf, ymin = PLUME_BOTTOM_Z, ymax = PLUME_TOP_Z),
                 fill = "#E07B3F", alpha = 0.15, inherit.aes = FALSE),
-      geom_hline(data = pl_pm,
-                 aes(yintercept = PLUME_CENTER_Z),
-                 color = "#E07B3F", linetype = "dotted", linewidth = 0.8),
-      geom_label(data = pl_pm,
-                 aes(x = -Inf, y = PLUME_CENTER_Z,
-                     label = paste0("σ=", round(PLUME_SIGMA_Z, 1),
-                                    "m  +", round(PLUME_PEAK_ANOM, 1), "μg/m³")),
-                 hjust = -0.1, size = 3, color = "#E07B3F",
-                 fill = "white", linewidth = 0, inherit.aes = FALSE)
+      geom_hline(data = pl_pm, aes(yintercept = PLUME_CENTER_Z), color = "#E07B3F", linetype = "dotted", linewidth = 0.8),
+      geom_label(data = pl_pm, aes(x = -Inf, y = PLUME_CENTER_Z,
+                                   label = paste0("σ=", round(PLUME_SIGMA_Z, 1), "m  +", round(PLUME_PEAK_ANOM, 1), "μg/m³")),
+                 hjust = -0.1, size = 3, color = "#E07B3F", fill = "white", linewidth = 0, inherit.aes = FALSE)
     )} +
     coord_cartesian(xlim = pm_range) +
     labs(title    = paste0("Profile ", prof_num, " — ", direction),
-         subtitle = paste0(nrow(pl_pm), " dust plume(s)  [threshold: +",
-                           PLUME_THRESHOLD, " μg/m³]"),
+         subtitle = paste0(nrow(pl_pm), " dust plume(s)"),
          x = "PM10 Concentration (μg/m³)", y = "Altitude AGL (m)") +
     theme_minimal(base_size = 11) +
     theme(plot.title    = element_text(face = "bold"),
@@ -1724,84 +1755,38 @@ plot_combined_profiles <- function(prof_num) {
   
   # ---- Wind Panel ----
   p_wind <- ggplot() +
-    geom_path(data  = df_wind_raw,
-              aes(x = WIND_ANOM, y = ALT_AGL),
-              color = "grey70", linewidth = 0.4) +
-    geom_point(data = df_wind_raw,
-               aes(x = WIND_ANOM, y = ALT_AGL),
-               color = "grey70", size = 0.8) +
-    geom_path(data  = gam_wind,
-              aes(x = GAM_VALUE, y = ALT_AGL),
-              color = "#3F7BE0", linewidth = 1.2) +
-    geom_vline(xintercept = 0, linetype = "dashed", color = "grey40") +
+    geom_path(data  = df_wind_raw, aes(x = WIND_smooth, y = ALT_AGL), color = "grey70", linewidth = 0.4) +
+    geom_point(data = df_wind_raw, aes(x = WIND_smooth, y = ALT_AGL), color = "grey70", size = 0.8) +
+    {if (nrow(gam_wind) > 0)
+      geom_path(data  = gam_wind, aes(x = GAM_VALUE, y = ALT_AGL), color = "#3F7BE0", linewidth = 1.2)
+    } +
     {if (nrow(pl_wind) > 0) list(
-      geom_rect(data = pl_wind,
-                aes(xmin = -Inf, xmax = Inf,
-                    ymin = JET_BOTTOM_Z, ymax = JET_TOP_Z),
+      geom_rect(data = pl_wind, aes(xmin = -Inf, xmax = Inf, ymin = JET_BOTTOM_Z, ymax = JET_TOP_Z),
                 fill = "#3F7BE0", alpha = 0.15, inherit.aes = FALSE),
-      geom_hline(data = pl_wind,
-                 aes(yintercept = JET_CENTER_Z),
-                 color = "#3F7BE0", linetype = "dotted", linewidth = 0.8),
-      geom_label(data = pl_wind,
-                 aes(x = -Inf, y = JET_CENTER_Z,
-                     label = paste0("σ=", round(JET_SIGMA_Z, 1), "m")),
-                 hjust = -0.1, size = 3, color = "#3F7BE0",
-                 fill = "white", linewidth = 0, inherit.aes = FALSE)
+      geom_hline(data = pl_wind, aes(yintercept = JET_CENTER_Z), color = "#3F7BE0", linetype = "dotted", linewidth = 0.8),
+      geom_label(data = pl_wind, aes(x = -Inf, y = JET_CENTER_Z,
+                                     label = paste0("σ=", round(JET_SIGMA_Z, 1), "m  +", round(JET_PEAK, 1), "m/s anomaly")),
+                 hjust = -0.1, size = 3, color = "#3F7BE0", fill = "white", linewidth = 0, inherit.aes = FALSE)
     )} +
-    labs(subtitle = paste0(nrow(pl_wind), " wind jet(s)  [threshold: +",
-                           PLUME_THRESHOLD, " m/s]"),
-         x = "Wind Anomaly (m/s)", y = NULL) +
+    # ADDED: Consistent X-axis range for Wind Speed
+    coord_cartesian(xlim = wind_range) + 
+    labs(subtitle = paste0(nrow(pl_wind), " wind jet(s)"),
+         x = "Wind Speed (m/s)", y = NULL) +
     theme_minimal(base_size = 11) +
     theme(plot.subtitle = element_text(color = "#3F7BE0"),
           axis.text.y = element_blank(), axis.ticks.y = element_blank())
   
-  # ---- Temperature Panel ----
-  p_temp <- ggplot() +
-    geom_path(data  = df_temp_raw,
-              aes(x = BARO_TEMP, y = ALT_AGL),
-              color = "grey70", linewidth = 0.4) +
-    geom_point(data = df_temp_raw,
-               aes(x = BARO_TEMP, y = ALT_AGL),
-               color = "grey70", size = 0.8) +
-    geom_path(data  = gam_temp,
-              aes(x = GAM_VALUE, y = ALT_AGL),
-              color = "#9B59B6", linewidth = 1.2) +
-    {if (nrow(pl_temp) > 0) list(
-      geom_rect(data = pl_temp,
-                aes(xmin = -Inf, xmax = Inf,
-                    ymin = THERM_BOTTOM_Z, ymax = THERM_TOP_Z),
-                fill = "#9B59B6", alpha = 0.15, inherit.aes = FALSE),
-      geom_hline(data = pl_temp,
-                 aes(yintercept = THERM_CENTER_Z),
-                 color = "#9B59B6", linetype = "dotted", linewidth = 0.8),
-      geom_label(data = pl_temp,
-                 aes(x = -Inf, y = THERM_CENTER_Z,
-                     label = paste0("σ=", round(THERM_SIGMA_Z, 1),
-                                    "m  +", round(THERM_PEAK_ANOM, 2), "°C")),
-                 hjust = -0.1, size = 3, color = "#9B59B6",
-                 fill = "white", linewidth = 0, inherit.aes = FALSE)
-    )} +
-    coord_cartesian(xlim = temp_range) +
-    labs(subtitle = paste0(nrow(pl_temp), " thermal(s)  [threshold: +",
-                           TEMP_THRESHOLD, " °C]"),
-         x = "Temperature (°C)", y = NULL) +
-    theme_minimal(base_size = 11) +
-    theme(plot.subtitle = element_text(color = "#9B59B6"),
-          axis.text.y = element_blank(), axis.ticks.y = element_blank())
-  
-  print(p_pm + p_wind + p_temp +
-          plot_layout(ncol = 3, widths = c(1, 1, 1)) +
+  print(p_pm + p_wind +
+          plot_layout(ncol = 2, widths = c(1, 1)) +
           plot_annotation(
             caption = paste("Direction:", direction),
             theme   = theme(plot.caption = element_text(hjust = 0.5, color = "grey50"))
           ))
 }
-
 # ---- Plot All Profiles ----
 
 walk(unique(df_anomaly$PROFILE_NUM), plot_combined_profiles)
 
-print(plot_combined_profiles(1))
 # ---- Summary Tables ----
 cat("\n=== Dust Plumes ===\n");  print(df_plumes)
 cat("\n=== Wind Jets ===\n");    print(df_jets)
